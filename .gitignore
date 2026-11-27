@@ -1,0 +1,16 @@
+# Python / virtualenvs
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.venv-proteus/
+build/
+dist/
+
+# Machine-specific generated profile & temporary verification artifacts
+proteus-profile.json
+*.sdf
+*.bmp
+*.log
+.tmp/
+tmp/

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Proteus Agent Skill"
+  short_description: "Multi-version adaptive Proteus 8.x schematic, Keil firmware, and VSM simulation skill."
+  default_prompt: "Use $proteus-agent-skill to bootstrap the runtime, auto-adapt to my local Proteus version, and create/verify my Proteus project."
