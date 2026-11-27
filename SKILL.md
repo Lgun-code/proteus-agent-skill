@@ -71,10 +71,10 @@ py -3.12 "<SKILL_DIR>/scripts/bootstrap.py"
    & "<venv_python>" -X utf8 "<SKILL_DIR>/scripts/probe.py" --device "STM32F103C8@CM3_STM32" --package "QFP50P900X900X160-48"
    ```
 3. **显式指定 `器件名@库名`**：放置前查 [高频器件与避坑清单](references/preferred-parts.md)，优先选用有真实仿真模型的器件，避开 `PRIMITIVE=NULL` 空模型库（如 `BUZZER@ACTIVE`、`SPEAKER@ACTIVE`、`ADC0808@ANALOG`）。使用 `ProjectAdapter.create()` 新建，`ProjectAdapter.open(path)` 编辑已识别工程；连线严格依据 `circuit.pins(ref)` 返回的逻辑名称与世界坐标（整数 `100000 = 1 mm`，Y 向上）。
-4. **工程级布局与中文标注**：遵循 [原理图布局与排障规范](references/schematic-layout-guide.md)——**MCU 靠左**，晶振/复位/排阻紧贴 MCU，显示/传感器/驱动/报警/按键按功能分区排布在右侧与下方；正交走线、避免压线与斜线；按键用常开 `BUTTON@ACTIVE`；用独立原生 2D 中文文本标明模块标题与按键语义。
-5. **单次会话总装与验收**：优先复用内置 3 个工具脚本，把“注入原生中文标注 → 关电流箭头 → 导出原生 SDF → 原生 `Save As` 升级为本机版本 → 隔离桌面运行 VSM 与 300 DPI 彩图”合并到 **1 次** Proteus 会话完成：
+4. **工程级布局、电路化连线与无边框宽画布**：遵循 [原理图布局与排障规范](references/schematic-layout-guide.md)——**模块内实线直连 + 共用电源/地母线，模块间用干净网络标号解耦**（避免把同一功能模组拆成满屏碎标签）：MCU 最小系统复位/BOOT0/VDDA 直接挂在 MCU 引脚上，上拉电阻直接挂在对应总线引脚，电位器阵列共用顶部 `VCC` 与底部 `GND` 母线，多路按键共用一条底部 `GND` 总线，继电器/三极管/续流二极管/负载/LED 支路 100% 实线直连；多模块系统优先用 `make_frameless_wide_canvas()`（或 `finalize_pdsprj.py --frameless --canvas-in 22x14`）去掉拥挤的 `10×7 in` 边框；向左引脚的 `$TERDEFAULT` 标号调用 `set_left_label_offset()` 避免文字右压圆圈与引脚；用独立原生 2D 中文文本标明模块标题与按键语义。
+5. **单次会话总装与验收**：优先复用内置 3 个工具脚本，把“无边框宽画布 → 注入原生中文标注 → 关电流箭头 → 导出原生 SDF → 原生 `Save As` 升级为本机版本 → 隔离桌面运行 VSM 与 300 DPI 彩图”合并到 **1 次** Proteus 会话完成：
    - **字模生成**：[gen_oled_cn_font.py](scripts/gen_oled_cn_font.py)（Windows GDI 宋体生成 SSD1306 16×16 GBK 中文字模 `.h`，零依赖，支持 `--mcu stm32|c51`）。
-   - **单次会话总装**：[finalize_pdsprj.py](scripts/finalize_pdsprj.py)（自动读取 `proteus-profile.json` 适配本机版本）。
+   - **单次会话总装**：[finalize_pdsprj.py](scripts/finalize_pdsprj.py)（自动读取 `proteus-profile.json` 适配本机版本，支持 `--frameless --canvas-in 22x14`）。
    - **改固件后快测**：[vsm_capture.py](scripts/vsm_capture.py)（已有 `.pdsprj` 仅重编译 HEX 时后台隔离仿真并出图）。
 6. **证据优先、不抢桌面**：优先以文本证据（编译结果、SDF 网表、引脚坐标与页边距检查、VSM 运行状态）验收；带屏工程在隔离副本跑一次确认首帧或导出一张 300 DPI 彩图核对，避免截屏轮询。
 
@@ -83,12 +83,13 @@ py -3.12 "<SKILL_DIR>/scripts/bootstrap.py"
 ## 实测一次通过避坑铁律
 
 1. **隐藏电源脚禁接显式端子**：`STM32F103C8` 的 `VDD/VSS`、`24C04A@I2CMEMS` 的 `VCC/GND` 为隐藏电源脚（`PP`），由 `PWRRAILS.DAT` 自动供电；再接显式 VCC/GND 符号会触发 `[SPICE] singular matrix` 导致仿真卡死。
-2. **STM32F103C8 仿真时钟优先 8 MHz HSI**：Proteus 默认 `STM32F103C8` 未启用外部 HSE（`OSC=0`），`system_stm32f10x.c` 开启 72 MHz 会卡起振且拖慢仿真；直接跑 8 MHz HSI 可秒启且提速约 9 倍。无需强行导入 `CRYSTAL@DEVICE`（会因 `{PINSWAP=1,2}` 被导入器拒绝）。
-3. **8051（AT89C51/AT89C52）必须有真实 `+5V/GND` 电源参考**：仅在引脚贴 `$TERPOWER` 符号可能只生成 `PT` 端口而无 `PR` 电源源端，导致奇异矩阵；须接入原生 `+5V`/`GND` 电源参考并在 SDF 中核对 `PR` 节点。8051 `CLOCK` 属性写纯数值 Hz（如 `12000000`），不要写 `12MHz`。
-4. **`OLED12864I2C@DISPLAY` 纯数字直连与关电流箭头**：3.3 V STM32 上**不要**在 `SCL/SDA` 挂模拟 `4.7k` 电阻，直接数字标号连通；并在“设置动画选项”关闭“用箭头显示电流方向”（防止 `WPROBE` 切碎 I²C 总线导致地址 `0x78` NACK）。`finalize_pdsprj.py` 已内置自动关闭。
-5. **`SPEAKER@ACTIVE` 降采样提速**：显式设 `SAMPLERATE=11025`（默认 `44100` 会拖慢仿真约 4 倍）。
-6. **位号规则与分支防碰撞**：所有位号必须含数字（如 `R5`/`SW1`，禁止 `R_RST`/`SW_RST`）；遇到 3 路 T 形上拉分支可拆成同名网络标号的 2 端短线避免路由冲突。
-7. **独立桌面彩图导出**：隔离桌面上 `PrintWindow` 会截成黑屏，统一通过原生 `Export Bitmap`（`300 DPI` + `256色` + `输出到文件`）在 VSM **暂停态**导出 BMP 再转 PNG（已封装在 `finalize_pdsprj.py` 与 `vsm_capture.py` 中）。
+2. **`$TERPOWER` 电源端子严禁命名为 `"VCC/VDD"`**：在 `configure_power` 中将 `"VCC"` 绑定到 `"VCC/VDD"`（3.3 V）、`"+5V"` 绑定到 `"5V"`（5.0 V），原理图上的 `$TERPOWER` 端子名必须写 **`"VCC"`** 或 **`"+5V"`**；直接命名为 `"VCC/VDD"` 会被 Proteus 留作未绑定 `0V`（蓝点/`PT`），导致 OLED 黑屏与 PNP 驱动失效。
+3. **STM32F103C8 仿真时钟优先 8 MHz HSI，复位电容用 `100nF`**：Proteus 默认 `STM32F103C8` 未启用外部 HSE（`OSC=0`），`system_stm32f10x.c` 开启 72 MHz 会卡起振且拖慢仿真，跑 8 MHz HSI 可秒启且提速 ~9×（无需放 `CRYSTAL@DEVICE`）。NRST 复位 RC 优先用 **`10k + 100nF`**（$\tau=1\text{ ms}$），避免 `10uF`（$\tau=100\text{ ms}$）长时间拉低复位脚拖慢 VSM 启动。
+4. **8051（AT89C51/AT89C52）必须有真实 `+5V/GND` 电源参考**：仅在引脚贴 `$TERPOWER` 符号可能只生成 `PT` 端口而无 `PR` 电源源端，导致奇异矩阵；须接入原生 `+5V`/`GND` 电源参考并在 SDF 中核对 `PR` 节点。8051 `CLOCK` 属性写纯数值 Hz（如 `12000000`），不要写 `12MHz`。
+5. **`OLED12864I2C@DISPLAY` 纯数字直连、错层引出与关电流箭头**：3.3 V STM32 上**不要**在 `SCL/SDA` 挂模拟 `4.7k` 电阻，直接数字标号连通；顶部 `SCL` 引线比 `SDA` 更高（如 `5G` vs `2G`）防止向右文字跨过 `SDA` 导线；关闭“用箭头显示电流方向”（防止 `WPROBE` 切碎 I²C 总线导致地址 `0x78` NACK，`finalize_pdsprj.py` 已内置自动关闭）。
+6. **高频器件 8.17 属性与方向陷阱**：`RELAY@ACTIVE` 线圈电压属性为 `VALUE` + `RCOIL`（非 `VOLTAGE`）；`BUZZER@ACTIVE` 额定电压为 `VNOM`（非 `VOLTAGE`）且设 `SAMPLERATE=11025`（`SPEAKER@ACTIVE` 同理，防 4× 拖慢）；`MOTOR@MOTORS`/`LAMP@ACTIVE` 用 `VALUE=5V`；`POT-HG@ACTIVE` 引脚 `1=下/2=上/3=抽头`；`PNP@ASIMMDLS` 做 Y 轴镜像后为标准上 E 左 B 下 C；隐藏器件冗余值文字时 `c.add()` 传单空格 `" "`（不接受空串 `""`）。
+7. **位号规则、分支节点与左侧标号防重叠**：所有位号必须含数字（如 `R5`/`SW1`，禁止 `R_RST`/`SW_RST`）；多分支实线节点不要手传 `points`（由 `wire_codec` 自动生成原生结点）；离线保存重开含分支节点的网表比对须用 `canonical_nets()` 忽略列表顺序；向左引脚的 `$TERDEFAULT` 标号调用 `set_left_label_offset()` 防止文字右移覆盖端子圆圈与引脚。
+8. **独立桌面彩图导出**：隔离桌面上 `PrintWindow` 会截成黑屏，统一通过原生 `Export Bitmap`（`300 DPI` + `256色` + `输出到文件`）在 VSM **暂停态**导出 BMP 再转 PNG（已封装在 `finalize_pdsprj.py` 与 `vsm_capture.py` 中）。
 
 ---
 

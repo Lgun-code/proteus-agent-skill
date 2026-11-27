@@ -250,14 +250,17 @@ def finalize_project(
     firmware_dir: Path | None = None,
     isolated: bool = True,
     profile_path: Path | None = None,
+    frameless: bool = False,
+    canvas_in: tuple[float, float] | None = None,
 ) -> dict:
-    """Single-session adaptive finalizer: annotate -> disable arrows -> SDF -> native save_as -> optional VSM."""
+    """Single-session adaptive finalizer: optional frameless canvas -> annotate -> disable arrows -> SDF -> native save_as -> optional VSM."""
     from proteus_compat import (
         AdaptiveSession,
         AdaptiveSimulation,
         Environment,
         IsolatedDesktop,
         load_profile,
+        make_frameless_wide_canvas,
     )
 
     profile = load_profile(profile_path)
@@ -266,12 +269,19 @@ def finalize_project(
     summary: dict = {"out": str(out_pdsprj.resolve()), "proteus_version": env.version}
     bmp_tmp = work / "live_color.bmp"
     try:
+        stage_src = in_pdsprj
+        if frameless or canvas_in is not None:
+            w_in, h_in = canvas_in or (22.0, 14.0)
+            stage_src = work / "frameless.pdsprj"
+            make_frameless_wide_canvas(in_pdsprj, width_in=w_in, height_in=h_in, out_path=stage_src)
+            summary["frameless_canvas_in"] = [w_in, h_in]
+
         work_in = work / "stage.pdsprj"
         if annotations:
-            inject_gbk_texts(in_pdsprj, annotations, work_in)
+            inject_gbk_texts(stage_src, annotations, work_in)
             summary["annotations"] = len(annotations)
         else:
-            shutil.copy2(in_pdsprj, work_in)
+            shutil.copy2(stage_src, work_in)
             summary["annotations"] = 0
 
         fw_src = firmware_dir or out_pdsprj.parent
@@ -296,6 +306,8 @@ def finalize_project(
                 summary["arrows_changed"] = arrows_changed
 
                 sdf_target = sdf_out or (work / "verify.sdf")
+                if sdf_target.exists():
+                    sdf_target.unlink()
                 netlist = session.export_netlist(sdf_target)
                 summary["parts"] = len(netlist["parts"])
                 summary["nets"] = len(netlist["nets"])
@@ -369,8 +381,15 @@ def main() -> int:
     parser.add_argument("--run-seconds", type=float, default=0.0, help="If >0, run VSM for N seconds in same session")
     parser.add_argument("--capture-png", type=Path, help="If set, pause VSM and export 300-DPI 256-color PNG")
     parser.add_argument("--profile", type=Path, help="Optional proteus-profile.json path")
+    parser.add_argument("--frameless", action="store_true", help="Strip __DEFAULT__ frame and expand canvas")
+    parser.add_argument("--canvas-in", type=str, help="Canvas size in inches as WxH (e.g. 22x14); implies --frameless")
     parser.add_argument("--visible", action="store_true", help="Run on interactive desktop instead of isolated desktop")
     args = parser.parse_args()
+
+    canvas_in = None
+    if args.canvas_in:
+        w_str, h_str = args.canvas_in.lower().split("x", 1)
+        canvas_in = (float(w_str), float(h_str))
 
     ann = _load_annotations(args.annotations) if args.annotations else None
     summary = finalize_project(
@@ -383,6 +402,8 @@ def main() -> int:
         firmware_dir=args.firmware_dir,
         isolated=not args.visible,
         profile_path=args.profile,
+        frameless=args.frameless,
+        canvas_in=canvas_in,
     )
     print(json.dumps(summary, ensure_ascii=False))
     return 0

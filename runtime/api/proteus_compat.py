@@ -860,3 +860,90 @@ class AdaptiveSimulation(Simulation):
 # Backwards-compatible aliases for existing Proteus 8.17 scripts.
 Session817 = AdaptiveSession
 Simulation817 = AdaptiveSimulation
+
+
+_ISIS_SECTION = b"ISIS CIRCUIT FILE\x1a\0"
+_DEFAULT_SHEET_PAIR = (25400000, 17780000)  # 10 in x 7 in (0.1 in = 254000)
+
+
+def canonical_nets(nets: list[list[tuple[str, str]]]) -> list[list[tuple[str, str]]]:
+    """Return order-independent canonicalized nets for save/reopen equality checks with branched junctions."""
+    return sorted(sorted(tuple(pin) for pin in net) for net in nets)
+
+
+def set_left_label_offset(
+    circuit,
+    term_id: str,
+    name: str,
+    contact_xy: tuple[int, int],
+    *,
+    grid: int = 254000,
+    char_width_g: float = 0.68,
+    pad_g: float = 2.2,
+) -> tuple[int, int]:
+    """Shift left-aligned $TERDEFAULT text cleanly to the LEFT of a left-facing terminal contact.
+
+    Proteus $TERDEFAULT terminal labels are left-justified; on left-facing pins (rotation=0),
+    the default $MKRLABEL anchor causes text longer than ~2 chars to run rightwards across
+    the terminal circle, wire stub, and component pin numbers.
+    """
+    lx = int(contact_xy[0]) - int(len(name) * char_width_g * grid) - int(pad_g * grid)
+    ly = int(contact_xy[1])
+    for item in circuit._terminals:
+        if item["id"] == term_id:
+            item["label"] = {"position": (lx, ly)}
+            return (lx, ly)
+    raise KeyError(f"Terminal id {term_id!r} not found")
+
+
+def make_frameless_wide_canvas(
+    pdsprj_path: str | Path,
+    width_in: float = 22.0,
+    height_in: float = 14.0,
+    out_path: str | Path | None = None,
+) -> Path:
+    """Strip the cramped __DEFAULT__ frame/title block and expand Proteus sheet size to an open canvas.
+
+    Safe to call on an offline-saved draft .pdsprj before inject_gbk_texts() and native Save As.
+    """
+    import struct
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    src = Path(pdsprj_path)
+    dst = Path(out_path) if out_path is not None else src
+    with ZipFile(src, "r") as zin:
+        items = {name: zin.read(name) for name in zin.namelist()}
+
+    dsn = items["ROOT.DSN"]
+    matches = [m.start() for m in re.finditer(re.escape(_ISIS_SECTION), dsn)]
+    if len(matches) < 2:
+        raise RuntimeError("Expected root and __DEFAULT__ sheet sections in ROOT.DSN")
+    root_sec, def_sec = matches[0], matches[1]
+
+    old_dir, = struct.unpack_from("<I", dsn, root_sec - 4)
+    obj_marker = b"OBJECT DATA\0"
+    def_obj = dsn.find(obj_marker, def_sec)
+    if def_obj < 0 or def_obj >= old_dir:
+        raise RuntimeError("Could not locate OBJECT DATA in __DEFAULT__ sheet")
+
+    obj_start = def_obj + len(obj_marker)
+    new_def_body = dsn[def_sec:obj_start] + b"\xff"
+    old_def_len = old_dir - def_sec
+    new_dir = old_dir + (len(new_def_body) - old_def_len)
+
+    new_dsn = bytearray()
+    new_dsn.extend(dsn[: root_sec - 4])
+    new_dsn.extend(struct.pack("<I", new_dir))
+    new_dsn.extend(dsn[root_sec:def_sec])
+    new_dsn.extend(new_def_body)
+    new_dsn.extend(dsn[old_dir:])
+
+    old_pair = struct.pack("<ii", *_DEFAULT_SHEET_PAIR)
+    new_pair = struct.pack("<ii", int(round(width_in * 2540000)), int(round(height_in * 2540000)))
+    items["ROOT.DSN"] = bytes(new_dsn).replace(old_pair, new_pair)
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(dst, "w", compression=ZIP_DEFLATED) as zout:
+        for name, data in items.items():
+            zout.writestr(name, data)
+    return dst

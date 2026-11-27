@@ -32,9 +32,9 @@
 
 | 功能 | 推荐写法 (`器件@库`) | 说明 |
 |---|---|---|
-| 瞬时按键 | `BUTTON@ACTIVE` | 交付图默认按键（不要用 `LOGICTOGGLE` 替代用户交互按键）；一端接地、一端接 MCU IO |
+| 瞬时按键 | `BUTTON@ACTIVE` | 交付图默认按键（不要用 `LOGICTOGGLE` 替代用户交互按键）；`rotate(90)` 后引脚 `'1'`=下、`'2'`=上；多路按键底部共用一条 `GND` 总线 |
 | 自锁/拨动开关 | `SW-SPST@ACTIVE`、`SW-SPDT-MOM@ACTIVE` | 模拟持续状态输入（如人体红外触发、模式切换） |
-| 模拟量电位器 | `POT-HG@ACTIVE` | 交互式滑动电位器（常用 `1k`/`10k`），常用于模拟光照/烟雾/水位/电压或 LCD 对比度 |
+| 模拟量电位器 | `POT-HG@ACTIVE` | 交互式滑动电位器（常用 `1k`/`10k`）；**引脚 `'1'`=下(GND)、`'2'`=上(VCC)、`'3'`=右侧抽头(ADC)**；多路电位器宜顶部共 `VCC`、底部共 `GND` |
 | 光敏电阻 | `LDR@TRXD`、`TORCH_LDR@ACTIVE` | `TORCH_LDR` 支持手电筒距离交互调节 |
 
 ---
@@ -56,12 +56,12 @@
 
 | 功能 | 推荐写法 (`器件@库`) | 避坑与接法说明 |
 |---|---|---|
-| 有源蜂鸣器 | **`BUZZER@ACTIVE`** | **严禁选 `BUZZER@DEVICE` / `DEVIEEE`**（`PRIMITIVE=NULL` 无声不仿真）；常由 `PNP@ASIMMDLS`（9012/8550）低电平驱动 |
+| 有源蜂鸣器 | **`BUZZER@ACTIVE`** | **严禁选 `BUZZER@DEVICE` / `DEVIEEE`**（`PRIMITIVE=NULL` 无声不仿真）；额定电压属性为 **`VNOM`**（如 `VNOM="3V"`，非 `VOLTAGE`），务必设 **`SAMPLERATE="11025"`** 防 4× 拖慢 |
 | 无源扬声器 | **`SPEAKER@ACTIVE`** | **严禁选 `SPEAKER@DEVICE` / `DEVIEEE`**；务必设属性 `SAMPLERATE=11025`（默认 `44100` 拖慢 ~4×） |
 | 数字发声器 | `SOUNDER@ACTIVE` | 数字驱动发声备选 |
-| 三极管驱动 | `PNP@ASIMMDLS`（低电平导通）、`NPN@ASIMMDLS`（高电平导通） | 基极串 `1k`~`10k` 限流电阻 |
-| 继电器与续流 | `RELAY@ACTIVE` + `1N4003@DIODESINC`（或 `1N4007@DIODESINC`） | 线圈务必反向并联续流二极管，匹配 3.3V/5V 线圈电压 |
-| 直流/舵机/步进电机 | `MOTOR@MOTORS`、`L298@ANALOG`、`MOTOR-PWMSERVO@MOTORS`、`MOTOR-STEPPER@MOTORS` + `ULN2003A@ANALOG` | 单向开关负载用三极管/继电器 + `MOTOR`，正反转调速用 `L298` |
+| 三极管驱动 | `PNP@ASIMMDLS`（低电平导通）、`NPN@ASIMMDLS`（高电平导通） | 基极串 `1k`~`10k` 限流电阻；`PNP` 调用 `c.mirror(ref, "y")` 后为标准上 `E`、左 `B`、下 `C` 高边驱动朝向 |
+| 继电器与续流 | `RELAY@ACTIVE` + `1N4003@DIODESINC`（或 `1N4007@DIODESINC`） | 线圈电压属性为 **`VALUE`**（如 `"2.5V"`，非 `VOLTAGE`）+ `RCOIL="500"`；`1N4003` `rotate(90)` 后 `A` 下 `K` 上反向并联在线圈两端 |
+| 直流/舵机/步进电机与灯 | `MOTOR@MOTORS`、`LAMP@ACTIVE`、`L298@ANALOG`、`MOTOR-PWMSERVO@MOTORS`、`MOTOR-STEPPER@MOTORS` + `ULN2003A@ANALOG` | `MOTOR`/`LAMP` 额定电压属性为 `VALUE="5V"`；单向开关负载由继电器 `NO` 实线直连负载与 LED 指示支路 |
 
 ---
 

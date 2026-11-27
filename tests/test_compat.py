@@ -14,9 +14,12 @@ from zipfile import ZipFile
 from proteus_compat import (
     Environment,
     ProjectAdapter,
+    canonical_nets,
     discover_canonical_menus,
     get_pe_file_version,
+    make_frameless_wide_canvas,
     resolve_menu,
+    set_left_label_offset,
 )
 from proteus_project import Project, UnsupportedFormat
 from proteus_session import parse_sdf
@@ -82,6 +85,20 @@ class PureLogicTests(unittest.TestCase):
         self.assertEqual(2, len(parsed["nets"]))
         self.assertEqual([{"name": "GND", "kind": "GT"}], parsed["nets"][1]["terminals"])
 
+    def test_canonical_nets_ignores_order(self):
+        a = [[("R1", "2"), ("U1", "PA0")], [("C1", "1"), ("SW1", "1")]]
+        b = [[("SW1", "1"), ("C1", "1")], [("U1", "PA0"), ("R1", "2")]]
+        self.assertEqual(canonical_nets(a), canonical_nets(b))
+
+    def test_set_left_label_offset(self):
+        class _Dummy:
+            _terminals = [{"id": "T1", "kind": "label", "name": "ADC_LIGHT"}]
+
+        pos = set_left_label_offset(_Dummy, "T1", "ADC_LIGHT", (0, 254000))
+        self.assertLess(pos[0], -5 * 254000)
+        self.assertEqual(254000, pos[1])
+        self.assertEqual({"position": pos}, _Dummy._terminals[0]["label"])
+
 
 class LocalProteusIntegrationTests(unittest.TestCase):
     @classmethod
@@ -122,6 +139,14 @@ class LocalProteusIntegrationTests(unittest.TestCase):
             with self.assertRaises(UnsupportedFormat):
                 reopened.save(path, overwrite=True)
             self.assertEqual(snapshot + b"outside edit", path.read_bytes())
+
+            frameless = Path(folder) / "frameless.pdsprj"
+            make_frameless_wide_canvas(path, width_in=22.0, height_in=14.0, out_path=frameless)
+            with ZipFile(frameless) as archive:
+                self.assertIsNone(archive.testzip())
+                dsn = archive.read("ROOT.DSN")
+                import struct
+                self.assertIn(struct.pack("<ii", 22 * 2540000, 14 * 2540000), dsn)
         self.assertEqual(before, hashlib.sha256(source.read_bytes()).digest())
 
 
